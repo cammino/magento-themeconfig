@@ -1,9 +1,6 @@
 <?php
 class Cammino_Themeconfig_Model_Observer extends Mage_GoogleAnalytics_Model_Observer {
 
-    // Tempo (s) que o produto B2B fica aguardando o login para ser adicionado ao carrinho
-    const B2B_PENDING_PRODUCT_LIFETIME = 3600;
-
     private $settings;
 
 	public function __construct(){
@@ -105,80 +102,21 @@ class Cammino_Themeconfig_Model_Observer extends Mage_GoogleAnalytics_Model_Obse
     }
 
     /**
-	* B2B: após login/cadastro, adiciona ao carrinho o produto que o cliente
-	* tentou comprar deslogado e o devolve para a página em que estava
+	* B2B: após login/cadastro com produto pendente, redireciona para a action que o adiciona ao carrinho.
+	* A adição não é feita neste request porque, durante o login, o carrinho da sessão pode apontar
+	* para um quote já removido do banco (merge do core + Cammino_Cartreset)
 	* @return void
 	*/
-    public function addPendingB2bProductToCart(Varien_Event_Observer $observer) {
+    public function redirectToPendingB2bProduct(Varien_Event_Observer $observer) {
         $session = Mage::getSingleton('customer/session');
-        $pending = $session->getThemeconfigB2bPendingProduct();
 
         // Login falhou ou cadastro aguardando confirmação: mantém pendente para a próxima tentativa
-        if (empty($pending) || !$session->isLoggedIn()) {
+        if (!$session->isLoggedIn() || !$session->getThemeconfigB2bPendingProduct()) {
             return;
         }
 
-        $session->unsThemeconfigB2bPendingProduct();
-
-        if ((time() - $pending['time']) > self::B2B_PENDING_PRODUCT_LIFETIME) {
-            return;
-        }
-
-        if (!$this->_canCustomerGroupBuy($session->getCustomerGroupId())) {
-            return;
-        }
-
-        $controller = $observer->getEvent()->getControllerAction();
-        $response = $controller->getResponse();
-        $checkoutSession = Mage::getSingleton('checkout/session');
-        $store = Mage::app()->getStore();
-
-        $product = Mage::getModel('catalog/product')
-            ->setStoreId($store->getId())
-            ->load($pending['product_id']);
-
-        if (!$product->getId()
-            || !in_array($store->getWebsiteId(), $product->getWebsiteIds())
-            || !$product->isVisibleInSiteVisibility()
-            || !$product->isSaleable()) {
-            return;
-        }
-
-        // Produtos que precisam de opções (configurável, bundle, opções obrigatórias): leva para a página do produto
-        if ($product->isComposite() || $product->getTypeInstance(true)->hasRequiredOptions($product)) {
-            $checkoutSession->addNotice(Mage::helper('checkout')->__('Please specify the product\'s option(s).'));
-            $response->setRedirect($product->getProductUrl());
-            return;
-        }
-
-        try {
-            $cart = Mage::getSingleton('checkout/cart');
-            $cart->addProduct($product, array('qty' => 1));
-            $cart->save();
-            $checkoutSession->setCartWasUpdated(true);
-
-            Mage::dispatchEvent('checkout_cart_add_product_complete', array(
-                'product'  => $product,
-                'request'  => $controller->getRequest(),
-                'response' => $response,
-            ));
-
-            $checkoutSession->addSuccess(Mage::helper('checkout')->__(
-                '%s was added to your shopping cart.',
-                Mage::helper('core')->escapeHtml($product->getName())
-            ));
-        } catch (Mage_Core_Exception $e) {
-            $checkoutSession->addError(Mage::helper('core')->escapeHtml($e->getMessage()));
-        } catch (Exception $e) {
-            Mage::logException($e);
-            $checkoutSession->addError(Mage::helper('checkout')->__('Cannot add the item to shopping cart.'));
-        }
-
-        if (Mage::getStoreConfigFlag('checkout/cart/redirect_to_cart')) {
-            $response->setRedirect(Mage::getUrl('checkout/cart'));
-        } elseif (!empty($pending['return_url'])) {
-            $response->setRedirect($pending['return_url']);
-        }
+        $observer->getEvent()->getControllerAction()->getResponse()
+            ->setRedirect(Mage::getUrl('themeconfig/b2bcart/add'));
     }
 
     /**
@@ -212,15 +150,5 @@ class Cammino_Themeconfig_Model_Observer extends Mage_GoogleAnalytics_Model_Obse
             'return_url' => $returnUrl,
             'time'       => time(),
         ));
-    }
-
-    protected function _canCustomerGroupBuy($groupId) {
-        if (!Mage::getStoreConfigFlag('themeconfig/themeconfig_group_customer_groups/themeconfig_specific_groups_sell')) {
-            return true;
-        }
-
-        $approvedGroups = explode(',', Mage::getStoreConfig('themeconfig/themeconfig_group_customer_groups/themeconfig_specific_groups_select'));
-
-        return in_array((string) $groupId, $approvedGroups, true);
     }
 }
