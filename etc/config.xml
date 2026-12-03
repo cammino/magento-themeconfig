@@ -40,6 +40,24 @@
                     </redirectproductpage>
                 </observers>
             </controller_action_predispatch_customer_account_login>
+			<controller_action_postdispatch_customer_account_loginpost>
+                <observers>
+                    <themeconfig_b2b_add_pending_product>
+                        <type>model</type>
+                        <class>Cammino_Themeconfig_Model_Observer</class>
+                        <method>addPendingB2bProductToCart</method>
+                    </themeconfig_b2b_add_pending_product>
+                </observers>
+            </controller_action_postdispatch_customer_account_loginpost>
+			<controller_action_postdispatch_customer_account_createpost>
+                <observers>
+                    <themeconfig_b2b_add_pending_product>
+                        <type>model</type>
+                        <class>Cammino_Themeconfig_Model_Observer</class>
+                        <method>addPendingB2bProductToCart</method>
+                    </themeconfig_b2b_add_pending_product>
+                </observers>
+            </controller_action_postdispatch_customer_account_createpost>
 		</events>
      </global>
 	<frontend>
